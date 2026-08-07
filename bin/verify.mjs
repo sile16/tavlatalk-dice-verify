@@ -64,13 +64,22 @@ async function verifyClientCertifications(ceremony, gameId, headHash) {
       results.push({ seat, status: 'missing_public_key', ok: false });
       continue;
     }
+    if (headHash && cert.headHash && cert.headHash !== headHash) {
+      results.push({ seat, status: 'head_mismatch', ok: false });
+      continue;
+    }
+    const boundHead = headHash || cert.headHash || '';
+    if (!boundHead) {
+      results.push({ seat, status: 'missing_head', ok: false });
+      continue;
+    }
     const thumb = await publicKeyThumbprint(key);
     const ok = await verifyDiceCertification(key, encodeDiceCertification({
       roomCode: ceremony.roomCode,
       ceremonyId: ceremony.ceremonyId,
       gameId: cert.gameId || gameId || '',
       serverCommitment: ceremony.serverCommitment,
-      headHash: cert.headHash || headHash || '',
+      headHash: boundHead,
       seat,
       publicKeyThumbprint: thumb,
     }), cert.signature);
