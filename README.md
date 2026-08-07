@@ -74,6 +74,19 @@ Full packages use format `tavlatalk-dice-package-v1` and are unwrapped automatic
 It does **not** prove luck, skill, or that a different ceremony was never abandoned
 before play.
 
+## Protocol version
+
+Transcripts pin a stable protocol id, not a git commit:
+
+```text
+tavlatalk-collective-v1@1
+```
+
+Defined as `COLLECTIVE_PROTOCOL_ID` / `COLLECTIVE_PROTOCOL_VERSION` in
+`lib/transparent-dice.js` (mirrored from TavlaTalk). When the encoding changes,
+bump the numeric version in **both** repositories together and release a new
+verifier package tag.
+
 ## Compact fingerprints
 
 Protocol commitments are full SHA-256 (64 hex). UIs may show the first 16 hex

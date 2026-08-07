@@ -14,6 +14,8 @@ import { resolve } from 'node:path';
 import { verifyDiceChain } from '../lib/dice-protocol.js';
 import {
   COLLECTIVE_DICE_PROVIDER,
+  COLLECTIVE_PROTOCOL_ID,
+  COLLECTIVE_PROTOCOL_VERSION,
   verifyCollectiveTranscript,
 } from '../lib/transparent-dice.js';
 import {
@@ -152,6 +154,11 @@ export async function verifyReplay(replay, { online = false } = {}) {
     gameId: replay.gameId ?? null,
     roomCode: replay.roomCode ?? null,
     provider: provider ?? 'platform',
+    protocol: {
+      id: COLLECTIVE_PROTOCOL_ID,
+      version: ceremony?.protocolVersion ?? COLLECTIVE_PROTOCOL_VERSION,
+      expected: COLLECTIVE_PROTOCOL_ID,
+    },
     rollCount: rolls.length,
     chainValid,
     eventLedgerValid,
