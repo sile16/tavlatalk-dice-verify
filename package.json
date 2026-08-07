@@ -1,6 +1,6 @@
 {
   "name": "tavlatalk-dice-verify",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Standalone open-source verifier for TavlaTalk transparent dice transcripts",
   "type": "module",
   "bin": {

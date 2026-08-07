@@ -3,15 +3,16 @@
 **Standalone, open-source verifier** for [TavlaTalk](https://tavlatalk.com)
 collective dice transcripts (protocol **v2**).
 
-This repository is the **source of truth** for the pure protocol modules. The
-game server and browser load the same files via a git submodule so the
-reference implementation is not a fork.
+This repository is the **source of truth** for the pure protocol modules. Each
+published version is immutable. The verifier reads the transcript's provider,
+protocol ID, and version, requires those identifiers to agree, and dispatches
+to the matching implementation automatically.
 
 ## Protocol v2 (no roll hash chain)
 
 1. Server + both browsers each contribute a 256-bit raw value (with per-party
    SHA-256 commitments during collection).
-2. `gameSeed = SHA-256(encode(server, client0, client1, room, ceremony))`
+2. `gameSeed = SHA-256(encode(protocol ID/version, server, client0, client1, room, ceremony))`
 3. `fingerprint = SHA-256(gameSeed)` — public after lock; raw stays secret until
    the game ends.
 4. Each roll is `HMAC-SHA256(gameSeed, sequence, purpose, …)` with byte-rejection
@@ -38,19 +39,16 @@ node bin/verify.mjs path/to/game.json
 
 | Path | Role |
 | --- | --- |
-| `lib/transparent-dice.js` | Commit, seed, fingerprint, roll derivation, verify |
+| `lib/transparent-dice.js` | Strict version selection and document conversion |
+| `lib/protocols/v2.js` | Immutable v2 commit, seed, roll, and verify code |
 | `bin/verify.mjs` | CLI |
 | `web/index.html` | Optional browser drop-file UI |
 
-## Submodule in TavlaTalk
+## TavlaTalk integration
 
-```bash
-# inside site/
-git submodule add https://github.com/sile16/tavlatalk-dice-verify.git public/play/dice-lib
-```
-
-Browser: `/play/dice-lib/lib/transparent-dice.js`  
-Worker: import from `public/play/dice-lib/lib/transparent-dice.js`
+TavlaTalk vendors a pinned copy of `lib/` with an upstream commit marker. This
+keeps clean builds self-contained while making comparison with this public
+reference repository straightforward.
 
 ## License
 

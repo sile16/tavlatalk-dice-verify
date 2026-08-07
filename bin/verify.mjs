@@ -10,12 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import {
-  COLLECTIVE_DICE_PROVIDER,
-  COLLECTIVE_PROTOCOL_ID,
-  COLLECTIVE_PROTOCOL_VERSION,
-  deriveGameSeedAndFingerprint,
-  deriveCollectiveRoll,
-  verifyCollectiveTranscript,
+  verifyDiceDocument,
   compactFingerprint,
 } from '../lib/transparent-dice.js';
 
@@ -34,75 +29,25 @@ function unwrap(payload) {
 }
 
 export async function verifyReplay(replay) {
-  const rolls = Array.isArray(replay.rolls) ? replay.rolls : [];
-  const ceremony = replay.diceProtocol?.ceremony;
-  const provider = replay.diceProtocol?.provider || ceremony?.provider;
-
-  if (provider !== COLLECTIVE_DICE_PROVIDER) {
-    return {
-      gameId: replay.gameId ?? null,
-      provider: provider ?? 'unknown',
-      protocol: { id: COLLECTIVE_PROTOCOL_ID, version: COLLECTIVE_PROTOCOL_VERSION },
-      rollCount: rolls.length,
-      verified: false,
-      detail: `expected ${COLLECTIVE_DICE_PROVIDER}, got ${provider || 'none'}`,
-    };
-  }
-
-  const outcomeValid = await verifyCollectiveTranscript({
-    ...ceremony,
-    provider,
-    rolls,
-    fingerprint: ceremony?.fingerprint || replay.diceProtocol?.fingerprint,
-    gameSeed: ceremony?.gameSeed,
-  });
-
-  let detail = 'commitments, combined seed/fingerprint, and every roll reproduced';
-  let fingerprint = ceremony?.fingerprint || null;
-  let fingerprintOk = true;
-  if (ceremony?.serverSeed && ceremony?.clientSeeds) {
-    const derived = await deriveGameSeedAndFingerprint({
-      roomCode: ceremony.roomCode,
-      ceremonyId: ceremony.ceremonyId,
-      serverSeed: ceremony.serverSeed,
-      clientSeeds: ceremony.clientSeeds,
-    });
-    fingerprint = derived.fingerprint;
-    fingerprintOk = !ceremony.fingerprint || ceremony.fingerprint === derived.fingerprint;
-    if (fingerprintOk && outcomeValid) {
-      for (const event of rolls) {
-        const d = await deriveCollectiveRoll({
-          gameSeed: derived.gameSeed,
-          roomCode: ceremony.roomCode,
-          ceremonyId: ceremony.ceremonyId,
-          sequence: event.sequence,
-          purpose: event.purpose,
-        });
-        if (d.dice[0] !== event.dice?.[0] || d.dice[1] !== event.dice?.[1]) {
-          detail = `roll ${event.sequence} does not match derivation`;
-          break;
-        }
-      }
-    }
-  } else {
-    detail = 'server or client seeds absent; not yet publicly verifiable';
-  }
-
-  const verified = Boolean(outcomeValid && fingerprintOk);
+  const result = await verifyDiceDocument(replay);
+  const transcript = result.transcript;
+  const protocol = result.protocol;
+  const verified = result.verified;
   return {
     gameId: replay.gameId ?? null,
-    roomCode: replay.roomCode ?? null,
-    provider,
+    roomCode: transcript?.roomCode ?? replay.roomCode ?? null,
+    provider: transcript?.provider ?? 'unknown',
     protocol: {
-      id: COLLECTIVE_PROTOCOL_ID,
-      version: ceremony?.protocolVersion ?? COLLECTIVE_PROTOCOL_VERSION,
-      expected: COLLECTIVE_PROTOCOL_ID,
+      id: protocol?.COLLECTIVE_PROTOCOL_ID ?? transcript?.protocolId ?? null,
+      version: protocol?.COLLECTIVE_PROTOCOL_VERSION ?? transcript?.protocolVersion ?? null,
     },
-    rollCount: rolls.length,
-    fingerprint: fingerprint ? compactFingerprint(fingerprint) : null,
-    fingerprintFull: fingerprint,
+    rollCount: transcript?.rolls?.length ?? 0,
+    fingerprint: compactFingerprint(transcript?.fingerprint) || null,
+    fingerprintFull: transcript?.fingerprint ?? null,
     verified,
-    detail: verified ? detail : (outcomeValid ? 'fingerprint mismatch' : detail),
+    detail: verified
+      ? 'commitments, combined seed/fingerprint, and every listed roll reproduced'
+      : (result.error?.message || 'transcript did not verify'),
   };
 }
 

@@ -6,6 +6,8 @@ import {
   deriveCollectiveRoll,
   seedCommitment,
   verifyCollectiveTranscript,
+  selectDiceProtocol,
+  verifyDiceDocument,
   compactFingerprint,
 } from '../lib/transparent-dice.js';
 import { verifyReplay } from '../bin/verify.mjs';
@@ -48,6 +50,7 @@ assert.deepEqual(again.dice, derived.dice);
 
 assert.equal(await verifyCollectiveTranscript({
   provider: COLLECTIVE_DICE_PROVIDER,
+  protocolVersion: 2,
   roomCode,
   ceremonyId,
   serverSeed,
@@ -58,6 +61,31 @@ assert.equal(await verifyCollectiveTranscript({
   gameSeed,
   rolls,
 }), true);
+
+assert.equal(selectDiceProtocol({
+  provider: COLLECTIVE_DICE_PROVIDER,
+  protocolVersion: 2,
+}).COLLECTIVE_PROTOCOL_VERSION, 2);
+assert.throws(() => selectDiceProtocol({
+  provider: COLLECTIVE_DICE_PROVIDER,
+  protocolVersion: 3,
+}), /inconsistent/);
+
+const missingRoll = structuredClone(rolls);
+missingRoll[0].sequence = 2;
+assert.equal(await verifyCollectiveTranscript({
+  provider: COLLECTIVE_DICE_PROVIDER,
+  protocolVersion: 2,
+  roomCode,
+  ceremonyId,
+  serverSeed,
+  serverCommitment,
+  clientSeeds,
+  clientCommitments,
+  fingerprint,
+  gameSeed,
+  rolls: missingRoll,
+}), false);
 
 const replay = {
   gameId: 'self-check-1',
@@ -83,6 +111,7 @@ const replay = {
 };
 const report = await verifyReplay(replay);
 assert.equal(report.verified, true);
+assert.equal((await verifyDiceDocument(replay)).verified, true);
 
 const bad = structuredClone(replay);
 bad.rolls[0].dice = [6, 6];

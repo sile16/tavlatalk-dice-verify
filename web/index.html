@@ -12,17 +12,13 @@
 </head>
 <body>
   <h1>TavlaTalk dice verifier</h1>
-  <p>Protocol <code>tavlatalk-collective-v2@2</code>. Drop a completed game JSON — nothing is uploaded.</p>
+  <p>Drop a completed TavlaTalk game JSON. Its locked protocol identity selects
+    the matching verifier automatically; nothing is uploaded.</p>
   <input id="file" type="file" accept="application/json,.json" />
   <button id="verify" type="button" disabled>Verify</button>
   <pre id="out"></pre>
 <script type="module">
-import {
-  COLLECTIVE_DICE_PROVIDER,
-  COLLECTIVE_PROTOCOL_ID,
-  compactFingerprint,
-  verifyCollectiveTranscript,
-} from '../lib/transparent-dice.js';
+import { compactFingerprint, verifyDiceDocument } from '../lib/transparent-dice.js';
 
 const fileInput = document.getElementById('file');
 const btn = document.getElementById('verify');
@@ -36,19 +32,15 @@ fileInput.onchange = async () => {
   btn.disabled = false;
 };
 btn.onclick = async () => {
-  const ceremony = payload?.diceProtocol?.ceremony;
-  const rolls = payload?.rolls || [];
-  const provider = payload?.diceProtocol?.provider || ceremony?.provider;
-  const verified = provider === COLLECTIVE_DICE_PROVIDER
-    && await verifyCollectiveTranscript({
-      ...ceremony, provider, rolls,
-      fingerprint: ceremony?.fingerprint || payload?.diceProtocol?.fingerprint,
-    });
+  const result = await verifyDiceDocument(payload);
+  const { verified, transcript, protocol } = result;
   out.className = verified ? 'ok' : 'bad';
   out.textContent = JSON.stringify({
-    verified, protocol: COLLECTIVE_PROTOCOL_ID,
-    fingerprint: compactFingerprint(ceremony?.fingerprint),
-    rollCount: rolls.length,
+    verified,
+    protocol: protocol?.COLLECTIVE_PROTOCOL_ID || null,
+    fingerprint: compactFingerprint(transcript?.fingerprint),
+    rollCount: transcript?.rolls?.length || 0,
+    error: result.error?.message || null,
   }, null, 2);
 };
 </script>
