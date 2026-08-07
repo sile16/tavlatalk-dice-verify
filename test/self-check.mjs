@@ -1,31 +1,13 @@
 #!/usr/bin/env node
-/**
- * Self-contained test: build a minimal collective ceremony, derive one roll,
- * archive it, and verify with the CLI library.
- */
-
 import assert from 'node:assert/strict';
 import {
   COLLECTIVE_DICE_PROVIDER,
-  deriveCollectiveKey,
+  deriveGameSeedAndFingerprint,
   deriveCollectiveRoll,
   seedCommitment,
   verifyCollectiveTranscript,
-} from '../lib/transparent-dice.js';
-import {
-  DICE_GENESIS_HASH,
-  TRANSPARENT_DICE_EVENT_PROTOCOL,
-  hashDiceEvent,
-  verifyDiceChain,
-} from '../lib/dice-protocol.js';
-import {
   compactFingerprint,
-  generateDiceCertKeyPair,
-  encodeDiceCertification,
-  publicKeyThumbprint,
-  signDiceCertification,
-  verifyDiceCertification,
-} from '../lib/dice-fingerprint.js';
+} from '../lib/transparent-dice.js';
 import { verifyReplay } from '../bin/verify.mjs';
 
 const roomCode = 'verify01';
@@ -41,32 +23,29 @@ const clientCommitments = [
   await seedCommitment({ roomCode, ceremonyId, seat: 1, seed: clientSeeds[1] }),
 ];
 
-const key = await deriveCollectiveKey({
+const { gameSeed, fingerprint } = await deriveGameSeedAndFingerprint({
   roomCode, ceremonyId, serverSeed, clientSeeds,
 });
+assert.equal(fingerprint.length, 64);
+assert.equal(compactFingerprint(fingerprint).length, 16);
+
 const derived = await deriveCollectiveRoll({
-  key, roomCode, ceremonyId, sequence: 1, purpose: 'checker-turn',
-  previousHash: DICE_GENESIS_HASH,
+  gameSeed, roomCode, ceremonyId, sequence: 1, purpose: 'checker-turn',
 });
-const event = {
-  eventProtocol: TRANSPARENT_DICE_EVENT_PROTOCOL,
+const rolls = [{
   sequence: 1,
   purpose: 'checker-turn',
   dice: derived.dice,
-  source: derived.source,
-  algorithm: derived.algorithm,
   rejectedBytes: derived.rejectedBytes,
-  occurredAt: '2026-08-06T00:00:00.000Z',
-  previousHash: DICE_GENESIS_HASH,
-  proof: {
-    provider: COLLECTIVE_DICE_PROVIDER,
-    ceremonyId,
-    blocks: derived.blocks,
-  },
-};
-event.eventHash = await hashDiceEvent(DICE_GENESIS_HASH, event);
+  proof: { blocks: derived.blocks },
+}];
 
-assert.equal(await verifyDiceChain([event]), true);
+// Same sequence always same dice (no chain / previous state).
+const again = await deriveCollectiveRoll({
+  gameSeed, roomCode, ceremonyId, sequence: 1, purpose: 'checker-turn',
+});
+assert.deepEqual(again.dice, derived.dice);
+
 assert.equal(await verifyCollectiveTranscript({
   provider: COLLECTIVE_DICE_PROVIDER,
   roomCode,
@@ -75,35 +54,20 @@ assert.equal(await verifyCollectiveTranscript({
   serverCommitment,
   clientSeeds,
   clientCommitments,
-  rolls: [event],
+  fingerprint,
+  gameSeed,
+  rolls,
 }), true);
-
-const keys = await generateDiceCertKeyPair();
-const thumb = await publicKeyThumbprint(keys.publicJwk);
-const certPayload = {
-  roomCode,
-  ceremonyId,
-  gameId: 'self-check-1',
-  serverCommitment,
-  headHash: event.eventHash,
-  seat: 0,
-  publicKeyThumbprint: thumb,
-};
-const signature = await signDiceCertification(keys.privateJwk, certPayload);
-assert.equal(
-  await verifyDiceCertification(keys.publicJwk, encodeDiceCertification(certPayload), signature),
-  true,
-);
 
 const replay = {
   gameId: 'self-check-1',
   roomCode,
   diceProtocol: {
     provider: COLLECTIVE_DICE_PROVIDER,
-    headHash: event.eventHash,
+    fingerprint,
     ceremony: {
       provider: COLLECTIVE_DICE_PROVIDER,
-      protocolVersion: 1,
+      protocolVersion: 2,
       ceremonyId,
       roomCode,
       status: 'revealed',
@@ -111,35 +75,22 @@ const replay = {
       serverSeed,
       clientCommitments,
       clientSeeds,
-      clientPublicKeys: [keys.publicJwk, null],
-      clientCertifications: [{
-        protocol: 'tavlatalk-dice-cert-v1',
-        signature,
-        gameId: 'self-check-1',
-        headHash: event.eventHash,
-        publicKeyThumbprint: thumb,
-      }, null],
+      fingerprint,
+      gameSeed,
     },
   },
-  rolls: [event],
+  rolls,
 };
-
 const report = await verifyReplay(replay);
 assert.equal(report.verified, true);
-assert.equal(report.chainValid, true);
-assert.equal(report.outcomeValid, true);
-assert.equal(report.certifications[0].status, 'valid');
-assert.equal(compactFingerprint(serverCommitment).length, 16);
 
-// Tamper detection
 const bad = structuredClone(replay);
 bad.rolls[0].dice = [6, 6];
-const failed = await verifyReplay(bad);
-assert.equal(failed.verified, false);
+assert.equal((await verifyReplay(bad)).verified, false);
 
 console.log(JSON.stringify({
   ok: true,
   dice: derived.dice,
-  serverFingerprintCompact: compactFingerprint(serverCommitment),
-  verified: report.verified,
+  fingerprintCompact: compactFingerprint(fingerprint),
+  protocol: report.protocol.id,
 }, null, 2));
