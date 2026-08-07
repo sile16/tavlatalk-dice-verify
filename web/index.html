@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TavlaTalk dice verifier</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 720px; margin: 40px auto; padding: 0 18px 60px; line-height: 1.45; }
+    h1 { font-size: 1.5rem; }
+    .panel { border: 1px solid #8884; border-radius: 12px; padding: 16px; margin: 18px 0; }
+    pre { background: #111; color: #f4f7f4; padding: 12px; border-radius: 8px; overflow: auto; font-size: 12.5px; }
+    .ok { color: #1f6b43; font-weight: 700; }
+    .bad { color: #8a2c2c; font-weight: 700; }
+    .muted { opacity: .75; font-size: .92rem; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>TavlaTalk dice verifier</h1>
+  <p>
+    Drop a completed game JSON or dice package. Verification runs entirely in
+    this browser — nothing is uploaded. Open-source:
+    <a href="https://github.com/sile16/tavlatalk-dice-verify">sile16/tavlatalk-dice-verify</a>.
+  </p>
+
+  <div class="panel">
+    <label for="file"><b>Game JSON</b></label><br />
+    <input id="file" type="file" accept="application/json,.json" />
+    <p class="muted" id="fileName"></p>
+    <button id="verify" type="button" disabled>Verify</button>
+  </div>
+
+  <div class="panel" id="result" hidden>
+    <h2 id="statusTitle">—</h2>
+    <pre id="report"></pre>
+  </div>
+
+  <h2>CLI</h2>
+  <pre>npm install
+node bin/verify.mjs path/to/game.json
+# or
+npx github:sile16/tavlatalk-dice-verify path/to/game.json</pre>
+
+  <p class="muted">
+    Protocol modules mirror
+    <a href="https://github.com/sile16/tavlatalk">tavlatalk</a>
+    (<code>site/public/play/transparent-dice.js</code> and friends).
+  </p>
+
+<script type="module">
+import { verifyDiceChain } from '../lib/dice-protocol.js';
+import {
+  COLLECTIVE_DICE_PROVIDER,
+  verifyCollectiveTranscript,
+} from '../lib/transparent-dice.js';
+import {
+  compactFingerprint,
+  encodeDiceCertification,
+  publicKeyThumbprint,
+  verifyDiceCertification,
+} from '../lib/dice-fingerprint.js';
+import { verifyGameEventLedger } from '../lib/game-event-protocol.js';
+
+const fileInput = document.getElementById('file');
+const verifyBtn = document.getElementById('verify');
+const fileName = document.getElementById('fileName');
+const result = document.getElementById('result');
+const statusTitle = document.getElementById('statusTitle');
+const reportEl = document.getElementById('report');
+let payload = null;
+
+fileInput.addEventListener('change', async () => {
+  payload = null;
+  verifyBtn.disabled = true;
+  result.hidden = true;
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    payload = parsed.format === 'tavlatalk-dice-package-v1' && parsed.game
+      ? parsed.game : parsed;
+    fileName.textContent = `${file.name} · ${file.size} bytes`;
+    verifyBtn.disabled = false;
+  } catch (error) {
+    fileName.textContent = error.message || String(error);
+  }
+});
+
+verifyBtn.addEventListener('click', async () => {
+  if (!payload) return;
+  const rolls = Array.isArray(payload.rolls) ? payload.rolls : [];
+  const ceremony = payload.diceProtocol?.ceremony;
+  const provider = payload.diceProtocol?.provider;
+  const chainValid = await verifyDiceChain(rolls);
+  const ledgerValid = payload.eventLedger
+    ? await verifyGameEventLedger(payload.eventLedger) : null;
+  let outcomeValid = false;
+  let detail = 'unknown provider';
+  const certifications = [];
+
+  if (provider === COLLECTIVE_DICE_PROVIDER) {
+    outcomeValid = await verifyCollectiveTranscript({
+      ...ceremony, provider, rolls,
+    });
+    detail = ceremony?.serverSeed
+      ? 'commitments and rolls reproduced' : 'server seed missing';
+    const head = payload.diceProtocol?.headHash || '';
+    for (const seat of [0, 1]) {
+      const cert = ceremony?.clientCertifications?.[seat];
+      const key = ceremony?.clientPublicKeys?.[seat];
+      if (!cert?.signature) {
+        certifications.push({ seat, status: 'absent' });
+        continue;
+      }
+      if (!key) {
+        certifications.push({ seat, status: 'missing_public_key', ok: false });
+        continue;
+      }
+      const thumb = await publicKeyThumbprint(key);
+      const ok = await verifyDiceCertification(key, encodeDiceCertification({
+        roomCode: ceremony.roomCode,
+        ceremonyId: ceremony.ceremonyId,
+        gameId: cert.gameId || payload.gameId || '',
+        serverCommitment: ceremony.serverCommitment,
+        headHash: cert.headHash || head,
+        seat,
+        publicKeyThumbprint: thumb,
+      }), cert.signature);
+      certifications.push({ seat, status: ok ? 'valid' : 'invalid', ok });
+    }
+  }
+
+  const certOk = certifications.every((c) => c.ok !== false);
+  const verified = chainValid && outcomeValid && ledgerValid !== false && certOk;
+  result.hidden = false;
+  statusTitle.textContent = verified ? 'VERIFIED' : 'NOT VERIFIED';
+  statusTitle.className = verified ? 'ok' : 'bad';
+  reportEl.textContent = JSON.stringify({
+    gameId: payload.gameId,
+    provider,
+    rollCount: rolls.length,
+    chainValid,
+    eventLedgerValid: ledgerValid,
+    outcomeValid,
+    certifications,
+    serverFingerprint: compactFingerprint(ceremony?.serverCommitment),
+    detail,
+    verified,
+  }, null, 2);
+});
+</script>
+</body>
+</html>

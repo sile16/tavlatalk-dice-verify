@@ -1,0 +1,42 @@
+{
+  "name": "tavlatalk-dice-verify",
+  "version": "1.0.0",
+  "description": "Standalone open-source verifier for TavlaTalk transparent dice transcripts",
+  "type": "module",
+  "bin": {
+    "tavlatalk-dice-verify": "./bin/verify.mjs"
+  },
+  "scripts": {
+    "verify": "node bin/verify.mjs",
+    "test": "node test/self-check.mjs",
+    "serve": "python3 -m http.server 8765"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "web",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sile16/tavlatalk-dice-verify.git"
+  },
+  "keywords": [
+    "backgammon",
+    "tavla",
+    "dice",
+    "provably-fair",
+    "commit-reveal",
+    "tavlatalk"
+  ],
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/sile16/tavlatalk-dice-verify/issues"
+  },
+  "homepage": "https://github.com/sile16/tavlatalk-dice-verify#readme"
+}
